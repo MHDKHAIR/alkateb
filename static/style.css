@@ -515,3 +515,23 @@ pre {
     background: none;
   }
 }
+.picker {
+  padding: 14px;
+  background: #f5faf7;
+  border: 1px dashed #7fa89b;
+  border-radius: 13px;
+}
+.picker input {
+  border: none;
+  background: transparent;
+  padding-inline: 0;
+}
+.picker input::file-selector-button {
+  background: #dcf4e8;
+  color: #0b695f;
+  border: none;
+  padding: 8px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  margin-inline-end: 10px;
+}

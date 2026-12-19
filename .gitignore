@@ -11,3 +11,16 @@ data/
 *.mp4
 *.wav
 .DS_Store
+models/
+*.gguf
+*.onnx
+*.m4a
+*.aac
+*.ogg
+*.flac
+*.webm
+*.opus
+.ruff_cache/
+*.mkv
+*.kateb-audio
+wheels/

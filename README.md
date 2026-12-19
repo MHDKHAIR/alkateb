@@ -1,76 +1,73 @@
 # كاتب | Kateb
 
-ينضم **Kateb** إلى اجتماعات Microsoft Teams بصفة ضيف بعد موافقة المشاركين. ينسخ الحوار بالعربية والإنجليزية ويعدّ محضرًا بالفصحى أو الإنجليزية. اضغط على «المصدر» لمراجعة القرار أو المهمة في نص الاجتماع.
+ارفع تسجيل الاجتماع من جهازك. ينسخ كاتب الصوت ويقدّر المتحدثين بالأرقام ثم يكتب المحضر بالفصحى أو الإنجليزية. راجع القرارات والمهام والمواعيد بالضغط على «المصدر». بعد تنزيل النماذج مرة واحدة، يعمل التطبيق دون إنترنت أو مفاتيح خدمات خارجية.
 
-Kateb is a local, single-user Teams meeting assistant. Schedule a guest, send one now, or import an existing Teams transcript. Review the speaker turns next to decisions, action owners, deadlines and open questions. Download UTF-8 text or choose **Print / Save PDF**.
+**Offline meeting minutes for an 8 GB RTX desktop.** Upload a recording or import a transcript. Review timestamped speech alongside decisions, actions, owners, deadlines and unresolved questions. Download the transcript or use **Print / Save PDF**.
 
-[View fictional Arabic minutes and transcript (PDF)](docs/sample.pdf) · [Check Arabic accuracy](#check-arabic-accuracy)
+[View a fictional Arabic report (PDF)](docs/sample.pdf) · [Arabic accuracy check](#check-arabic-accuracy)
 
-![Arabic minutes and transcript for a fictional product launch meeting](docs/preview.png)
+![Arabic minutes with source references beside a sample transcript](docs/preview.png)
 
-## Start locally
+## What works offline
 
-Use Python 3.11 or 3.12. Run these commands in a terminal.
+The browser connects only to the Python server on your own computer. Speech recognition, speaker labeling, minutes, SQLite history, fonts and exports are local. No API key, model server or cloud fallback is needed. Only dependency and model installation requires an internet connection. You can prepare files on another machine.
+
+**Teams requires a network connection.** This version cannot join or schedule calls. Import a recording or a Teams WebVTT transcript instead. The [previous online version](https://github.com/MHDKHAIR/alkateb/tree/6ff0be6c1e04c869926cdf54c052b166511524b3) remains available in Git history. If upgrading, cancel any existing Recall bookings separately. Upgrading cannot cancel remote jobs while offline.
+
+## Local models
+
+| Stage | Default | Why |
+| --- | --- | --- |
+| Transcription | [Whisper large-v3](https://huggingface.co/Systran/faster-whisper-large-v3) through faster-whisper, CUDA INT8 with FP16 compute | Multilingual recognition, Arabic mode, per-window language detection for mixed speech, glossary hints and local voice activity detection |
+| Speaker labels | [Pyannote segmentation 3.0](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models) + [WeSpeaker ResNet34 LM](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) via sherpa-onnx on CPU | Optional local grouping by voice. Labels such as #1 and #2 are estimates, not identities. |
+| Minutes | [Qwen3 8B Q4_K_M](https://huggingface.co/Qwen/Qwen3-8B-GGUF) via llama.cpp with Vulkan acceleration on RTX | 4-bit weights, non-thinking mode and constrained JSON with references to source lines |
+
+The queue processes one meeting at a time. The speech process exits before Qwen starts so their GPU allocations do not overlap. Audio features use roughly ten-minute windows. Qwen uses an 8,192-token context, with token-counted chunks and pairwise summaries for long meetings. Its model file is about 4.68 GiB. GPU caches, compute buffers and the desktop also consume VRAM. Actual peak use depends on the driver and card.
+
+## Install on Windows or Linux
+
+Use a 64-bit Python 3.12 environment. Recommended hardware is an NVIDIA RTX with 8 GB VRAM, 16 GB or more of system RAM and at least 14 GB free disk space plus room for uploads. Install a recent NVIDIA driver with Vulkan support, CUDA 12 with cuBLAS and cuDNN 9 for CUDA 12. Ensure the NVIDIA runtime libraries are discoverable by the shell running Kateb. See [faster-whisper GPU setup](https://github.com/SYSTRAN/faster-whisper#gpu) and [NVIDIA cuDNN installation](https://docs.nvidia.com/deeplearning/cudnn/installation/latest/).
 
 ```sh
 git clone https://github.com/MHDKHAIR/alkateb.git
 cd alkateb
 python -m venv .venv
-# macOS / Linux
-source .venv/bin/activate
-# Windows PowerShell users can instead run .venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+```
+
+Activate the environment with `.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` in Linux. Run the following commands in that environment.
+
+```sh
+python -m pip install -r requirements-rtx.txt
+python prepare_models.py
+python check_setup.py
 python run.py
 ```
 
-Open **http://127.0.0.1:8000**. Select the sample meeting for a free walkthrough. The English switch changes the interface. The separate minutes language setting defaults to Arabic. The sample is hand-written and uses no APIs.
+The model installer downloads about 8.2 GB to `models/`. It pins the Whisper and Qwen revisions and checks the hashes of both model weights and both speaker downloads. Check the model licenses before redistributing weights. The installer is separate from the running app. Do not run it on every launch.
 
-عند التشغيل الأول يُنشئ البرنامج ملف `.env`. أضف المفاتيح محليًا ثم أعد تشغيل البرنامج. اختر «اجتماع جديد» وأدخل رابط Teams وأسماء المتحدثين والمصطلحات الصعبة. اترك الموعد فارغًا للانضمام الآن. لاستيراد نص سابق اختر «استيراد نص».
+Open **http://127.0.0.1:8000**. The sample works without model files. After setup, disconnect the internet and start Kateb with `python run.py`. The first run creates `.env`. Restart after changing it.
 
-## Connect services
+For an **air-gapped machine**, on a matching connected OS, architecture and Python version, run the installer above and `python -m pip download --only-binary=:all: -r requirements-rtx.txt -d wheels`. Transfer the project, the complete `models/` directory, the wheels and required GPU runtime installers. Install the GPU runtimes and use `python -m pip install --no-index --find-links=wheels -r requirements-rtx.txt` in a fresh environment. Do not copy an activated virtual environment.
 
-The first run creates a private `.env` file. Edit it locally and restart with `python run.py`. Never paste secrets into issues, chat, source files or GitHub. These providers may charge for use.
+## Process a recording
 
-| Workflow | What to configure |
-| --- | --- |
-| Sample | Nothing |
-| Paste text or upload a Teams VTT | Set `OPENAI_API_KEY` from [OpenAI](https://platform.openai.com/api-keys). Use a model supporting structured outputs. |
-| Teams attendance | Also set `RECALL_API_KEY` and the matching `RECALL_REGION` from [Recall.ai](https://www.recall.ai/). Use us-east-1, us-west-2, eu-central-1 or ap-northeast-1. |
-| Speech recognition for Teams | Add a [Soniox](https://console.soniox.com) key with real-time speech access under **Transcription → Soniox** in the same Recall workspace. Match the streaming endpoint to the Soniox project's region. [Setup instructions](https://docs.recall.ai/docs/soniox). |
-
-The setup indicator only checks whether the two local keys are present. Verify Soniox configuration and credit separately before scheduling. A Teams guest link alone cannot activate these services.
-
-## Run a meeting
-
-1. Obtain consent from the organizer and participants **before** sending Kateb. Tell them who processes the audio and transcript. Kateb requests a bilingual chat notice on joining. [Teams can disable chat for guests](https://docs.recall.ai/docs/sending-chat-messages), so notify everyone separately.
-2. Choose **New meeting**. Paste a Teams join link. Select **Arabic + English** for code-switching or **العربية** for Arabic speech. Give names and terms separated by commas, for example `آلاء، مسار، Power BI`. Hints help spelling and do not identify speakers.
-3. Leave the local time blank for immediate attendance or schedule at least ten minutes ahead. Each occurrence needs a separate submission. Scheduling happens at Recall. Closing the app does **not** cancel a bot. Use **Cancel meeting bot** or **Remove Kateb** on its detail page.
-4. The organizer may need to admit **Kateb**. Guest restrictions can prevent joining. No camera or audio output is configured. Kateb exits after ten minutes waiting or alone at startup, ten seconds after everyone leaves, or four hours of recording.
-5. Speech recognition runs during the call. The app retrieves the final transcript after the call, then prepares minutes. Keep the app running or restart promptly to retrieve results within the configured 48-hour Recall retention window. Retry a failed summary from the saved transcript without rejoining. Check the Recall dashboard before resubmitting an uncertain request.
-
-For a meeting held without Kateb, import a UTF-8 Teams WebVTT file or paste one turn per line in the form `سارة: اتفقنا على تجربة محدودة`. Import needs only OpenAI. Plain text has no timestamps.
+1. Select **رفع تسجيل / Upload recording**. Choose WAV, MP3, M4A, AAC, FLAC, OGG, Opus, MP4, WebM or MKV with an audio track. Limit per upload is 1 GiB and three hours. Only the first audio track is used.
+2. For Arabic-dominant meetings, leave **العربية** selected. For frequent switches choose **عربي وإنجليزي / Arabic + English**. This enables automatic language detection per Whisper window. Short English phrases may still be rendered phonetically.
+3. Pick a minutes language and optionally add spellings such as `آلاء، مسار، Power BI`. Keep speaker labels on for distinct voices. Overlapping speech or shared microphones can cause mistakes. Use **Import transcript** with a Teams VTT if you already have names.
+4. Confirm permission to process the recording. Start transcription and keep the server running. Closing the browser is fine. If minutes fail, the transcript stays available for retry.
+5. Check sources before sharing. The source link validates a line number, not the model's interpretation. The hand-written sample uses fictional names. Real audio uploads do not automatically identify people.
 
 ## Check Arabic accuracy
 
-Real recognition depends on microphones, dialect, overlapping speech and speaker separation. Automated tests use fixtures and simulated providers. They do not measure real speech accuracy.
+Disconnect from the internet and read [the Arabic script](tests/read-aloud.txt) into a short recording in your usual dialect, with consent. Use `python check_setup.py path/to/test.wav` for a full two-stage smoke test without adding to meeting history. When available, nvidia-smi samples device-wide memory for each stage, including the desktop and other apps. Brief spikes may be missed. The no-argument version checks files and backend capabilities only.
 
-* With consent, read [the short Arabic script](tests/read-aloud.txt) in a private Teams test meeting using your usual accents. Try separate microphones. Include `مسار، آلاء، Power BI، Android` as terminology.
-* Download Kateb's TXT and run `python check_arabic.py path/to/Kateb-test.txt`. For another short test use `--reference path/to/verbatim.txt` with spoken words only. Keep private files outside the repository.
-* Compare the normalized word error rate across settings. Lower is better. The local comparison ignores punctuation, case, common vowel marks, tatweel, alef variants and Arabic-Indic versus Western digits. Written numbers and digits can still differ. It does not score who spoke or whether the minutes are correct.
-* Check that ١٥٠٠ ريال is a **proposal**, the budget is **unapproved**, Sunday is the agreed trial start, آلاء owns Thursday's Power BI report, and خالد has no stated deadline. Check names, negations, dates and citations manually before distributing any minutes.
+Upload the same recording in the UI and download its TXT. Run `python check_arabic.py path/to/Kateb-test.txt` for normalized word error rate. For a different short test add `--reference path/to/verbatim.txt` containing only spoken words. The comparison ignores common diacritics, alef variants, punctuation, case and differences between Arabic-Indic and Western digits. It does not measure speaker accuracy or factual accuracy.
 
-## Privacy and limits
+Verify that ١٥٠٠ ريال is a proposal, the budget is **unapproved**, Sunday is the agreed trial start, آلاء owns Thursday's Power BI report, and خالد has no stated deadline. Review names, currencies, dates, negations and future tense by hand.
 
-This is a local pilot. Run one process on a trusted computer. Set `KATEB_PASSWORD` to require HTTP Basic login with username `kateb`. Keep the server on loopback. Do not expose it as a shared or public service. The app checks Recall status periodically for local use. For a hosted integration use [verified status webhooks](https://docs.recall.ai/docs/status-change-webhooks-setup-verification), authenticated per-user storage and HTTPS.
+## Troubleshooting and privacy
 
-Recall receives the join URL and handles the meeting stream. Mixed video capture is disabled. Soniox processes audio. OpenAI receives transcript text, speaker labels and terms with storage disabled for the completion. Review each provider's processing region, retention and legal terms. A 48-hour Recall policy does not control retention elsewhere.
-
-Local SQLite data in `data/` is unencrypted and persists until deleted. Use disk encryption. **Delete locally** removes the meeting row only. It does not erase exports, backups or third-party data. The app never automatically emails or posts minutes. Speaker names depend on Teams metadata and shared microphones can cause attribution errors. Source checks validate line numbers, not factual accuracy.
-
-## Tests
-
-```sh
-python -m unittest discover -s tests -v
-```
-
-The offline suite covers Teams link validation, consent, scheduling, cancellation, joining and retrieval with mocked services, Arabic text and VTT parsing, long meetings, source checks, local access controls, retries and word error scoring.
+* On GPU memory errors, close other GPU workloads. Set `KATEB_GPU_LAYERS=25` in `.env` to move some Qwen layers to system RAM. Lower further if needed. For a slower CPU-only fallback set `KATEB_DEVICE=cpu`. A machine without Vulkan can use `requirements.txt` plus the [CPU build of llama-cpp-python](https://abetlen.github.io/llama-cpp-python/whl/cpu/llama-cpp-python/) version 0.3.38 in a separate environment.
+* If inference fails, use `python check_setup.py recording.wav` for diagnostic output. Check for missing NVIDIA libraries or an incomplete model download. The UI indicates file presence only. The offline test suite runs with `python -m unittest discover -s tests -v`.
+* Use a single process and keep it on loopback. On shared computers set `KATEB_PASSWORD` in `.env` for HTTP Basic login with username `kateb`. Use disk encryption. The SQLite database, temporary audio and any downloaded reports are unencrypted.
+* Browser uploads may spool to the system temp directory. Kateb keeps a local working copy in `data/` while queued or transcribing, removes it after transcription or failure and resumes interrupted jobs on restart. Keep the original until you have checked the results. Deleting a meeting removes its SQLite row. It does not securely erase disk blocks, originals, backups or exports.

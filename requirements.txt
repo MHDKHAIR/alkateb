@@ -2,3 +2,8 @@ fastapi==0.141.1
 httpx==0.28.1
 uvicorn==0.52.1
 python-dotenv==1.2.1
+faster-whisper==1.2.1
+sherpa-onnx==2.0.4
+python-multipart==0.0.37
+onnxruntime==1.22.1
+ctranslate2==4.9.4

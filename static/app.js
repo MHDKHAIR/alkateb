@@ -57,48 +57,39 @@ function message(code) {
   return (
     {
       invalid: t("تحقق من الحقول والموافقة.", "Check the fields and consent."),
-      keys: t("أكمل إعداد مفاتيح الخدمة أولاً.", "Complete API setup first."),
-      link: t(
-        "أدخل رابط انضمام Microsoft Teams صالحًا.",
-        "Enter a valid Microsoft Teams join URL.",
+      models: t(
+        "ملفات النماذج غير مكتملة. افتح إعداد النماذج.",
+        "Model files missing. Check model setup.",
       ),
-      past: t("اختر وقتًا في المستقبل.", "Choose a time in the future."),
-      duplicate: t(
-        "تمت إضافة هذا الاجتماع بالفعل.",
-        "This meeting was already added.",
+      terms: t(
+        "أدخل حتى ٤٠ مصطلحًا بإجمالي ٤٠٠ حرف.",
+        "Use up to 40 terms and 400 characters in total.",
       ),
-      uncertain: t(
-        "تعذر تأكيد الانضمام. راجع لوحة Recall قبل إعادة المحاولة لتجنب التكرار.",
-        "Could not confirm creation. Check Recall before retrying to avoid a duplicate bot.",
+      size: t(
+        "اختر ملفًا غير فارغ لا يتجاوز ١ غيغابايت.",
+        "Select a nonempty file up to 1 GiB.",
       ),
-      rejected: t(
-        "رفضت Recall الطلب. تحقق من الرابط والمفاتيح والمنطقة وإعدادات Soniox.",
-        "Recall rejected the request. Check the link, keys, region and Soniox setup.",
+      storage: t("تحقق من مساحة التخزين المحلية.", "Check local disk space."),
+      duration: t(
+        "قسّم التسجيل إلى مقاطع لا تتجاوز ٣ ساعات.",
+        "Split recordings longer than three hours.",
       ),
-      poll: t(
-        "تعذّر تحديث الحالة. سنحاول تلقائيًا.",
-        "Status unavailable. Retrying automatically.",
+      audio: t(
+        "تعذرت قراءة الصوت. جرّب ملف WAV أو MP3.",
+        "Cannot decode audio. Try a WAV or MP3 file.",
       ),
-      bot: t(
-        "تعذر حضور الاجتماع. راجع سجل البوت في Recall.",
-        "Attendance failed. Check the bot log in Recall.",
-      ),
-      empty: t(
-        "لا يوجد نص قابل للمعالجة. تحقق من الملف أو قبول الضيف والصوت.",
-        "No speech found. Check the file or guest admission and audio.",
-      ),
-      expired: t("لم يعد التسجيل متاحًا.", "Recording unavailable."),
+      empty: t("لم يُكتشف كلام واضح.", "No speech detected."),
       transcription: t(
-        "تعذر النسخ. تحقق من إعداد Soniox ورصيده في Recall.",
-        "Transcription failed. Check Soniox setup in Recall and available credit.",
+        "تعذّر النسخ. تحقق من ملفات النماذج وذاكرة البطاقة و CUDA، ثم أعد رفع الملف.",
+        "Transcription failed. Check model files, GPU memory and CUDA, then upload again.",
       ),
       minutes: t(
-        "حُفظ النص وتعذر إعداد المحضر. تحقق من مفتاح OpenAI والرصيد وأعد المحاولة.",
-        "Transcript saved. Check OpenAI credentials and credit, then retry minutes.",
+        "حُفظ النص. تحقق من نموذج المحضر وذاكرة البطاقة ثم أعد المحاولة.",
+        "Transcript saved. Check the minutes model and GPU memory, then retry.",
       ),
-      stop: t(
-        "تعذر إيقاف كاتب. تحقق من حالته في Recall.",
-        "Could not stop Kateb. Check Recall.",
+      legacy: t(
+        "اجتماع من الإصدار السابق. تحقق من أي حجوزات في الخدمة السابقة.",
+        "Legacy meeting. Check previous bookings with the original service.",
       ),
       missing: t("الاجتماع غير موجود.", "Meeting not found."),
     }[code] ||
@@ -107,13 +98,8 @@ function message(code) {
 }
 function status(s) {
   const pair = {
-    creating: ["قيد الإرسال", "Submitting"],
-    scheduled: ["مجدول", "Scheduled"],
-    joining_call: ["جارٍ الانضمام", "Joining"],
-    in_waiting_room: ["في الردهة", "In lobby"],
-    in_call_recording: ["جارٍ النسخ", "Transcribing"],
-    in_call_not_recording: ["بانتظار التسجيل", "Waiting to record"],
-    processing: ["جارٍ معالجة النص", "Processing"],
+    queued: ["في الانتظار", "Queued"],
+    transcribing: ["جارٍ نسخ الصوت", "Transcribing"],
     writing: ["جارٍ إعداد المحضر", "Writing minutes"],
     cancelled: ["ملغى", "Cancelled"],
     ready: ["مكتمل", "Complete"],
@@ -132,8 +118,11 @@ const time = (s) =>
 async function api(path = "", method = "GET", data) {
   const r = await fetch(url + path, {
     method,
-    headers: { "X-Kateb": "1", "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+    headers:
+      data instanceof FormData
+        ? { "X-Kateb": "1" }
+        : { "X-Kateb": "1", "Content-Type": "application/json" },
+    body: data instanceof FormData ? data : JSON.stringify(data),
   });
   const result = await r.json();
   if (!r.ok) throw Error(message(result.detail));
@@ -147,22 +136,23 @@ function modal(title, content) {
 }
 $("setup").onclick = () =>
   modal(
-    t("إعداد كاتب", "Set up Kateb"),
-    `
- <p>${t("ضع المفاتيح في ملف .env على الخادم ثم أعد تشغيله. لا ترفعها إلى GitHub.", "Set keys in the server .env file and restart. Never commit keys to GitHub.")}</p>
- <pre>OPENAI_API_KEY   ${info?.ai ? "✓" : "—"}\nRECALL_API_KEY   ${info?.recall ? "✓" : "—"}</pre>
- <p>${t("أضف مفتاح Soniox في لوحة Recall ضمن Transcription لتفعيل نسخ الكلام. العلامة تعني وجود المفتاح فقط. قد تترتب رسوم.", "Add a Soniox key in the Recall transcription dashboard. Checks indicate key presence only. Provider fees may apply.")}</p>
- <div class="note">${t("جرّب الاجتماع النموذجي بلا مفاتيح. استيراد نص يتطلب مفتاح OpenAI فقط.", "Try the sample without keys. Importing text requires only OpenAI.")}</div>`,
+    t("النماذج المحلية", "Local models"),
+    `<p>${t("تعمل المعالجة على جهازك. تُظهر العلامات وجود الملفات فقط.", "Processing stays on your computer. Checks indicate file presence only.")}</p>
+    <pre>Whisper     ${info.models.whisper ? "✓" : "—"}
+Qwen        ${info.models.minutes ? "✓" : "—"}
+${t("المتحدثون", "Speakers")}    ${info.models.speakers ? "✓" : "—"}
+${info.models.device}</pre>
+    <div class="note">${t("نزّل النماذج مرة واحدة بعد تثبيت المتطلبات. يمكنك بعدها قطع الإنترنت.", "After installing dependencies, download the models once. You can then disconnect.")}<pre>python prepare_models.py</pre></div>`,
   );
 function form(importing) {
   clearTimeout(timer);
   const submit = importing
     ? t("إعداد المحضر", "Create minutes")
-    : t("إرسال كاتب", "Send Kateb");
+    : t("نسخ وإعداد المحضر", "Transcribe and create minutes");
   modal(
     importing
       ? t("استيراد نص", "Import transcript")
-      : t("اجتماع Teams جديد", "New Teams meeting"),
+      : t("رفع تسجيل", "Upload recording"),
     `
  <form id="meeting">
  <label>${t("عنوان الاجتماع", "Meeting title")}<input name="title" required maxlength="150" dir="auto"></label>
@@ -172,20 +162,27 @@ function form(importing) {
  <label>${t("ملف نصي أو Teams VTT", "Text file or Teams VTT")}<input type="file" id="file" accept=".txt,.vtt"></label>
  <label>${t("نص الاجتماع", "Transcript")}<textarea name="transcript" id="text" required rows="5" dir="auto" maxlength="500000" placeholder="${t("سارة: اتفقنا على…", "Sara: We agreed to…")}"></textarea></label>`
      : `
- <label>${t("رابط الانضمام", "Join link")}<input type="url" required dir="ltr" name="link" maxlength="4096" placeholder="https://teams.microsoft.com/…"></label>
- <label>${t("موعد الانضمام بالتوقيت المحلي (اختياري)", "Local join time (optional)")}<input type="datetime-local" name="when"><small>${t("اتركه فارغًا للانضمام الآن. يُفضّل الحجز قبل ١٠ دقائق.", "Leave blank to join now. Schedule 10+ minutes ahead when possible.")}</small></label>`
+ <label class="picker">${t("ملف الصوت أو تسجيل الاجتماع", "Audio or meeting recording")}<input id="audio" type="file" required accept=".wav,.mp3,.m4a,.mp4,.flac,.aac,.ogg,.opus,.webm,.mkv"><small dir="ltr">WAV · MP3 · M4A · MP4 · FLAC · AAC · OGG · Opus · WebM · MKV</small><br><small>${t("حتى ٣ ساعات و١ غيغابايت", "Up to 3 hours and 1 GiB")}</small></label>
+ <label class="check"><input name="speakers" type="checkbox" ${info.models.speakers ? "checked" : "disabled"}>${t("تمييز المتحدثين بالأرقام (تقديري)", "Estimate numbered speaker labels")}</label>`
  }
  <div class="controls">
- ${importing ? "" : `<label>${t("لغة المتحدثين", "Spoken language")}<select name="speech"><option value="mixed">${t("عربي وإنجليزي", "Arabic + English")}</option><option value="ar">العربية</option><option value="en">English</option></select></label>`}
+ ${importing ? "" : `<label>${t("لغة المتحدثين", "Spoken language")}<select name="speech"><option value="ar">العربية</option><option value="mixed">${t("عربي وإنجليزي", "Arabic + English")}</option><option value="en">English</option></select></label>`}
  <label>${t("لغة المحضر", "Minutes language")}<select name="language"><option value="ar">العربية</option><option value="en">English</option></select></label></div>
  <label>${t("أسماء ومصطلحات خاصة (اختياري)", "Names and terminology (optional)")}<input dir="auto" name="terms" placeholder="مسار، خالد، Power BI"></label>
- <small>${importing ? t("يُرسل النص إلى OpenAI لإعداد المحضر.", "Text goes to OpenAI for minutes.") : t("ينضم Kateb كضيف. تعالج Recall وSoniox الصوت ويتلقى OpenAI النص. قد يتطلب الدخول قبول المضيف.", "Kateb joins as a guest. Recall and Soniox process audio. OpenAI receives text. The host may need to admit Kateb.")}</small>
+ <small>${t("تتم المعالجة محليًا. تُحذف نسخة الصوت بعد النسخ.", "Processed locally. The temporary audio copy is deleted after transcription.")}</small>
  <label class="check"><input type="checkbox" name="consent" required>${t("أبلغت المشاركين وحصلت على الموافقات اللازمة للنسخ والمعالجة.", "I notified participants and obtained required consent for transcription and processing.")}</label>
  <div class="error" role="alert" id="error"></div><button class="primary" id="submit">${submit}</button></form>`,
   );
   if (importing)
     $("file").onchange = async (e) => {
       if (e.target.files[0]) $("text").value = await e.target.files[0].text();
+    };
+  if (!importing)
+    $("audio").onchange = () => {
+      const file = $("audio").files[0];
+      const title = $("meeting").elements.title;
+      if (file && !title.value)
+        title.value = file.name.replace(/\.[^.]+$/, "").slice(0, 150);
     };
   $("meeting").onsubmit = async (e) => {
     e.preventDefault();
@@ -195,16 +192,28 @@ function form(importing) {
       .map((s) => s.trim())
       .filter(Boolean);
     data.consent = data.consent === "on";
-    data.when = data.when ? new Date(data.when).toISOString() : null;
     $("submit").disabled = true;
+    $("submit").textContent = t("جارٍ الحفظ محليًا…", "Saving locally…");
     try {
-      const created = await api("", "POST", data);
+      let body = data;
+      if (!importing) {
+        const file = $("audio").files[0];
+        if (!file.size || file.size > 1024 ** 3) throw Error(message("size"));
+        data.speakers = data.speakers === "on";
+        body = new FormData();
+        body.append("metadata", JSON.stringify(data));
+        body.append("audio", file);
+      }
+      const created = await api(importing ? "" : "/audio", "POST", body);
       $("modal").close();
       location.hash = created.id;
     } catch (err) {
       $("error").textContent = err.message;
     } finally {
-      if ($("submit")) $("submit").disabled = false;
+      if ($("submit")) {
+        $("submit").disabled = false;
+        $("submit").textContent = submit;
+      }
     }
   };
 }
@@ -231,12 +240,12 @@ function normalize(s) {
 function dashboard() {
   const query = $("search")?.value || "";
   $("page").innerHTML = `
- <section class="hero">${wave()}<div><div class="eyebrow"><span aria-hidden="true">◉</span> Microsoft Teams</div>
+ <section class="hero">${wave()}<div><div class="eyebrow"><span aria-hidden="true">◉</span> ${t("معالجة محلية دون إنترنت", "Offline processing")}</div>
  <h1>${t("محاضر اجتماعاتك مع كاتب", "Meeting minutes with Kateb")}</h1>
- <p>${t("أرسل رابط الاجتماع لينضم كاتب كضيف ويوثّق النقاش والقرارات والمهام بالعربية أو الإنجليزية.", "Send a Teams link. Kateb joins as a guest and captures discussions, decisions and tasks in Arabic or English.")}</p>
- <div class="buttons"><button id="join" class="primary">＋ ${t("اجتماع جديد", "New meeting")}</button><button class="outline" id="import">↑ ${t("استيراد نص", "Import transcript")}</button></div></div></section>
+ <p>${t("ارفع تسجيلًا لتحصل على نص مع توقيت الكلام وملخص وقرارات ومهام بالعربية أو الإنجليزية. تبقى ملفاتك على جهازك.", "Turn a recording into a timestamped transcript, decisions and tasks in Arabic or English. Your files stay on this computer.")}</p>
+ <div class="buttons"><button id="upload" class="primary">↑ ${t("رفع تسجيل", "Upload recording")}</button><button class="outline" id="import">＋ ${t("استيراد نص", "Import transcript")}</button></div></div></section>
  <div class="bar"><h2>${t("الاجتماعات", "Meetings")}</h2><input id="search" type="search" aria-label="${t("بحث", "Search")}" placeholder="${t("بحث بالعنوان…", "Search titles…")}"></div><section id="list"></section>`;
-  $("join").onclick = () => form(false);
+  $("upload").onclick = () => form(false);
   $("import").onclick = () => form(true);
   $("search").value = query;
   $("search").oninput = renderList;
@@ -292,11 +301,10 @@ function detail(m) {
  ${m.lines.length ? button("print", t("طباعة / حفظ PDF", "Print / Save PDF"), "primary") : ""}
  ${m.error === "minutes" ? button("retry", t("إعادة المحاولة", "Retry")) : ""}
  ${done && !sampleMode ? button("delete", t("حذف محلي", "Delete locally"), "danger") : ""}
- ${!done && !["creating", "processing", "writing"].includes(m.state) ? button("stop", m.state === "scheduled" ? t("إلغاء الموعد", "Cancel meeting bot") : t("إخراج كاتب", "Remove Kateb"), "danger") : ""}
- </div></div><div class="title"><h1 dir="auto">${esc(m.title)}</h1><small>${stamp(m)}</small> &nbsp; ${pill(m.state)}</div>
+  </div></div><div class="title"><h1 dir="auto">${esc(m.title)}</h1><small>${stamp(m)}</small> &nbsp; ${pill(m.state)}</div>
  ${sampleMode ? `<div class="note">${t("نموذج توضيحي ببيانات خيالية. اختر مصدرًا لعرض النص المرتبط به.", "Fictional sample. Select a source to jump to the corresponding statement.")}</div>` : ""}
  ${m.error ? `<div class="error">${message(m.error)}</div>` : ""}
- ${!done ? `<div class="note">${t("تُحدّث الحالة تلقائيًا. يظهر النص بعد انتهاء الاجتماع.", "Status updates automatically. The transcript appears after the meeting.")}</div>` : ""}
+ ${!done ? `<div class="note">${t("اترك التطبيق قيد التشغيل. تُعالج الاجتماعات بالتتابع وتُحدّث الحالة تلقائيًا.", "Keep Kateb running. Recordings are processed one at a time. Status updates automatically.")}</div>` : ""}
  ${lines ? `<section class="${m.report ? "report" : ""}">${report(m)}<section class="card transcript"><div class="bar"><h3>${t("نص الاجتماع", "Transcript")}</h3>${button("download", t("تنزيل TXT", "Download TXT"))}</div>${lines}</section></section>` : ""}`;
   $("back").onclick = () => (location.hash = "");
   if ($("print")) $("print").onclick = () => window.print();
@@ -326,18 +334,16 @@ function detail(m) {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
-  for (const id of ["stop", "retry", "delete"])
+  for (const id of ["retry", "delete"])
     if ($(id))
       $(id).onclick = async () => {
         if (
           id !== "retry" &&
           !confirm(
-            id === "stop"
-              ? t("إيقاف حضور كاتب؟", "Stop Kateb attendance?")
-              : t(
-                  "حذف البيانات المحلية؟ لا يؤثر ذلك على بيانات مزوّدي الخدمة.",
-                  "Delete locally? Provider data is unaffected.",
-                ),
+            t(
+              "حذف النص والمحضر من هذا الجهاز؟",
+              "Delete the transcript and minutes from this computer?",
+            ),
           )
         )
           return;
@@ -372,10 +378,11 @@ async function load(refresh = false) {
     if (generation !== n) return;
     info = next;
     $("setup").textContent =
-      info.ai && info.recall
-        ? t("إعدادات الاتصال", "Connections")
-        : t("إعداد الخدمة", "Setup");
-    $("setup").className = info.ai && info.recall ? "on" : "";
+      info.models.minutes && info.models.whisper
+        ? t("النماذج المحلية", "Local models")
+        : t("إعداد النماذج", "Model setup");
+    $("setup").className =
+      info.models.minutes && info.models.whisper ? "on" : "";
     let active;
     if (m) active = detail(m);
     else {
